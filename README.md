@@ -24,7 +24,8 @@ Typing and picking:
   line, doesn't start with a space, and is at most `MAX_QUERY_LENGTH` (40) long; it can contain spaces.
 - `fuzzyFilter(query, items)`: the menu's items, best match first.
 - `insertMention(text, mentions, query, item)`: replaces `@query` with `@Label ` and returns
-  `{ text, mentions, caret }`.
+  `{ text, mentions, caret, edit }`. `edit` is `{ start, end, insert }`: the range of the old text to replace and what
+  goes there, to write into the field with `document.execCommand` so the browser's undo keeps working.
 
 Editing:
 
@@ -32,7 +33,7 @@ Editing:
   that survived it, moved along. A mention the edit touched is dropped and its text stays as plain text.
 - `mentionAt(mentions, caret, "before" | "after" | "inside")`: the mention Backspace or Delete should remove, or the
   one the caret is inside.
-- `removeMention(text, mentions, mention)`: removes it as one piece and returns `{ text, mentions, caret }`.
+- `removeMention(text, mentions, mention)`: removes it as one piece and returns `{ text, mentions, caret, edit }`.
 - `expandSelection(mentions, start, end)`: the selection widened so it doesn't cut a mention, so deleting, cutting or
   typing over it never leaves half a mention (`@Pri`) behind.
 - `snapCaret(mentions, caret, "start" | "end" | "nearest")`: where the caret goes when it lands inside a mention
@@ -88,9 +89,8 @@ textarea.addEventListener("input", () => {
 const pick = (item: MentionItem) => {
   const query = mentionQueryAt(state.text, textarea.selectionStart, state.mentions);
   if (query === undefined) return;
-  const { text } = state;
-  expected = insertMention(text, state.mentions, query, item);
-  write(query.start, query.end, expected.text.slice(query.start, expected.text.length - (text.length - query.end)));
+  expected = insertMention(state.text, state.mentions, query, item);
+  write(expected.edit.start, expected.edit.end, expected.edit.insert);
   textarea.setSelectionRange(expected.caret, expected.caret);
 };
 

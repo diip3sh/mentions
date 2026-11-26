@@ -122,7 +122,12 @@ describe("insertMention", () => {
 
   test("an empty query works (picking right after typing @)", () => {
     const change = insertMention("@", [], mentionQueryAt("@", 1, [])!, hero);
-    expect(change).toEqual({ text: "@Hero 05 ", mentions: [{ start: 0, end: 8, item: hero }], caret: 9 });
+    expect(change).toEqual({
+      text: "@Hero 05 ",
+      mentions: [{ start: 0, end: 8, item: hero }],
+      caret: 9,
+      edit: { start: 0, end: 1, insert: "@Hero 05 " },
+    });
   });
 
   test("moves the mentions after it and keeps the ones before, in order", () => {
@@ -333,7 +338,12 @@ describe("removeMention", () => {
   test("removes the mention's text in one piece and puts the caret where it started", () => {
     const text = "fix @Pricing on mobile";
     const mentions = [at(text, pricing)];
-    expect(removeMention(text, mentions, mentions[0]!)).toEqual({ text: "fix  on mobile", mentions: [], caret: 4 });
+    expect(removeMention(text, mentions, mentions[0]!)).toEqual({
+      text: "fix  on mobile",
+      mentions: [],
+      caret: 4,
+      edit: { start: 4, end: 12, insert: "" },
+    });
   });
 
   test("moves the mentions after it back and keeps the ones before", () => {
@@ -349,13 +359,23 @@ describe("removeMention", () => {
     const text = "@Pricing @Pricing";
     const mentions = [at(text, pricing, 0), at(text, pricing, 1)];
     const change = removeMention(text, mentions, mentions[1]!);
-    expect(change).toEqual({ text: "@Pricing ", mentions: [mentions[0]], caret: 9 });
+    expect(change).toEqual({
+      text: "@Pricing ",
+      mentions: [mentions[0]],
+      caret: 9,
+      edit: { start: 9, end: 17, insert: "" },
+    });
   });
 
   test("works after an emoji", () => {
     const text = "🎉@Pricing!";
     const mentions = [at(text, pricing)];
-    expect(removeMention(text, mentions, mentions[0]!)).toEqual({ text: "🎉!", mentions: [], caret: 2 });
+    expect(removeMention(text, mentions, mentions[0]!)).toEqual({
+      text: "🎉!",
+      mentions: [],
+      caret: 2,
+      edit: { start: 2, end: 10, insert: "" },
+    });
   });
 
   test("Backspace flow: mentionAt then removeMention", () => {
@@ -363,7 +383,12 @@ describe("removeMention", () => {
     const mentions = [at(text, pricing)];
     const target = mentionAt(mentions, text.length, "before");
     expect(target).toBeDefined();
-    expect(removeMention(text, mentions, target!)).toEqual({ text: "see ", mentions: [], caret: 4 });
+    expect(removeMention(text, mentions, target!)).toEqual({
+      text: "see ",
+      mentions: [],
+      caret: 4,
+      edit: { start: 4, end: 12, insert: "" },
+    });
   });
 });
 
@@ -506,5 +531,49 @@ describe("fromSegments", () => {
     const target = mentionAt(moved, typed.length, "before");
     expect(target).toBeDefined();
     expect(removeMention(typed, moved, target!).text).toBe("please see ");
+  });
+});
+
+describe("the edit insertMention and removeMention return", () => {
+  /** The old text with the edit applied, as `execCommand` over `[start, end)` would leave it. */
+  const applied = (text: string, edit: { start: number; end: number; insert: string }) =>
+    text.slice(0, edit.start) + edit.insert + text.slice(edit.end);
+
+  test("applied to the old text, every pick gives the new text", () => {
+    const cases: ReadonlyArray<readonly [string, number, MentionItem]> = [
+      ["@", 1, hero],
+      ["fix @pri", 8, pricing],
+      // A space already follows: none is added, so none is inserted.
+      ["fix @pri on mobile", 8, pricing],
+      ["@pri,", 4, pricing],
+      ["🎉 @ta and more", 6, table],
+      ["line one\n@her", 13, hero],
+    ];
+    for (const [text, caret, item] of cases) {
+      const query = mentionQueryAt(text, caret, []);
+      expect(query, text).toBeDefined();
+      const change = insertMention(text, [], query!, item);
+      expect(applied(text, change.edit), text).toBe(change.text);
+      expect(change.edit).toMatchObject({ start: query!.start, end: query!.end });
+    }
+  });
+
+  test("a pick with a space already after it inserts just the label", () => {
+    const text = "fix @pri on mobile";
+    expect(insertMention(text, [], mentionQueryAt(text, 8, [])!, pricing).edit).toEqual({
+      start: 4,
+      end: 8,
+      insert: "@Pricing",
+    });
+  });
+
+  test("applied to the old text, every removal gives the new text", () => {
+    const text = "🎉 @Pricing and @Hero 05\n@Pricing table";
+    const mentions = [at(text, pricing), at(text, hero), at(text, table)];
+    for (const mention of mentions) {
+      const change = removeMention(text, mentions, mention);
+      expect(applied(text, change.edit)).toBe(change.text);
+      expect(change.edit).toEqual({ start: mention.start, end: mention.end, insert: "" });
+    }
   });
 });

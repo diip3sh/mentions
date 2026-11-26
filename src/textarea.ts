@@ -21,6 +21,16 @@ export type MentionChange<Data = unknown> = {
   readonly caret: number;
 };
 
+/** One replacement of the old text: `[start, end)` becomes `insert`. */
+export type TextEdit = { readonly start: number; readonly end: number; readonly insert: string };
+
+/**
+ * A change, and the edit that makes it from the old text: what to write into the field through the browser's own
+ * editing (`document.execCommand("insertText")` over `[start, end)`, or `"delete"` when `insert` is empty), so the
+ * change goes on the undo stack. Writing `text` as the field's whole value would work too, but clears the undo stack.
+ */
+export type MentionEdit<Data = unknown> = MentionChange<Data> & { readonly edit: TextEdit };
+
 /** How long the query after an `@` may get before the menu stops following it (long enough for "Pricing table"). */
 export const MAX_QUERY_LENGTH = 40;
 
@@ -67,7 +77,7 @@ export const insertMention = <Data>(
   mentions: ReadonlyArray<MentionRange<Data>>,
   query: MentionQuery,
   item: MentionItem<Data>,
-): MentionChange<Data> => {
+): MentionEdit<Data> => {
   const written = `@${item.label}`;
   const space = text[query.end] === " " ? "" : " ";
   const by = written.length + space.length - (query.end - query.start);
@@ -77,10 +87,12 @@ export const insertMention = <Data>(
     else if (mention.start >= query.end) next.push(shifted(mention, by));
   }
   next.push({ start: query.start, end: query.start + written.length, item });
+  const edit = { start: query.start, end: query.end, insert: written + space };
   return {
-    text: text.slice(0, query.start) + written + space + text.slice(query.end),
+    text: text.slice(0, edit.start) + edit.insert + text.slice(edit.end),
     mentions: byStart(next),
     caret: query.start + written.length + 1,
+    edit,
   };
 };
 
@@ -145,7 +157,7 @@ export const removeMention = <Data>(
   text: string,
   mentions: ReadonlyArray<MentionRange<Data>>,
   mention: MentionRange<Data>,
-): MentionChange<Data> => {
+): MentionEdit<Data> => {
   const by = mention.start - mention.end;
   const next: Array<MentionRange<Data>> = [];
   for (const other of mentions) {
@@ -153,7 +165,8 @@ export const removeMention = <Data>(
     else if (other.start >= mention.end) next.push(shifted(other, by));
   }
   const rest = text.slice(0, mention.start) + text.slice(mention.end);
-  return { text: rest, mentions: byStart(next), caret: mention.start };
+  const edit = { start: mention.start, end: mention.end, insert: "" };
+  return { text: rest, mentions: byStart(next), caret: mention.start, edit };
 };
 
 /**

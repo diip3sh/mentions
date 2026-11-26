@@ -3,7 +3,7 @@ export { getPlainText, mentionedItems, segmentsEqual } from "./segments.ts";
 export { fuzzyFilter } from "./fuzzyFilter.ts";
 export type { MentionMemory, MentionState } from "./state.ts";
 export { EMPTY_MENTIONS, MEMORY_LIMIT, mentionsFor, recall, remember } from "./state.ts";
-export type { MentionChange, MentionQuery, MentionRange } from "./textarea.ts";
+export type { MentionChange, MentionEdit, MentionQuery, MentionRange, TextEdit } from "./textarea.ts";
 export {
   expandSelection,
   followEdit,

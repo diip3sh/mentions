@@ -110,8 +110,7 @@ const pick = (item: MentionItem) => {
   if (query === undefined) return;
   const change = insertMention(text, mentions, query, item);
   expected = change;
-  const tail = text.length - query.end;
-  write(query.start, query.end, change.text.slice(query.start, change.text.length - tail));
+  write(change.edit.start, change.edit.end, change.edit.insert);
   input.setSelectionRange(change.caret, change.caret);
   options = [];
   renderMenu();
