@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
-import type { MentionItem } from "./segments.ts";
+import type { MentionItem, Segment } from "./segments.ts";
+import { getPlainText } from "./segments.ts";
 import type { MentionRange } from "./textarea.ts";
 import {
   expandSelection,
+  findMentions,
   followEdit,
   fromSegments,
   insertMention,
@@ -575,5 +577,65 @@ describe("the edit insertMention and removeMention return", () => {
       expect(applied(text, change.edit)).toBe(change.text);
       expect(change.edit).toEqual({ start: mention.start, end: mention.end, insert: "" });
     }
+  });
+});
+
+describe("findMentions", () => {
+  const items = [pricing, table, hero];
+  const read = (text: string) => findMentions(text, items).map((mention) => text.slice(mention.start, mention.end));
+
+  test("finds each @label of the items, in order", () => {
+    const text = "make @Hero 05 match @Pricing";
+    expect(findMentions(text, items)).toEqual([at(text, hero), at(text, pricing)]);
+  });
+
+  test("where one label starts another, the longest wins, whatever order the items come in", () => {
+    expect(read("see @Pricing table and @Pricing")).toEqual(["@Pricing table", "@Pricing"]);
+    expect(findMentions("@Pricing table", [pricing, table])[0]?.item).toBe(table);
+  });
+
+  test("the same item twice is two mentions, glued or not", () => {
+    expect(read("@Pricing @Pricing")).toEqual(["@Pricing", "@Pricing"]);
+    expect(read("@Pricing@Pricing")).toEqual(["@Pricing"]);
+  });
+
+  test("an @ inside a word, like an email address, isn't one", () => {
+    expect(findMentions("mail sales@Pricing.com", items)).toEqual([]);
+    expect(findMentions("x@Hero 05", items)).toEqual([]);
+  });
+
+  test("a label must end where a word ends; punctuation after it is fine", () => {
+    expect(read("@Pricingx and @Hero 050")).toEqual([]);
+    expect(read("@Pricing, @Hero 05. (@Pricing table)")).toEqual(["@Pricing", "@Hero 05"]);
+    expect(read("@Pricing's look\n@Hero 05")).toEqual(["@Pricing", "@Hero 05"]);
+  });
+
+  test("labels match exactly, case included", () => {
+    expect(findMentions("@pricing", items)).toEqual([]);
+  });
+
+  test("emoji before or right after a mention keep its positions right", () => {
+    const text = "👍🏽 @Hero 05🎉";
+    expect(findMentions(text, items)).toEqual([at(text, hero)]);
+  });
+
+  test("empty text, no items, or an item with an empty label find nothing", () => {
+    expect(findMentions("", items)).toEqual([]);
+    expect(findMentions("@Pricing", [])).toEqual([]);
+    expect(findMentions("@ alone", [{ id: "empty", label: "", searchValue: "" }])).toEqual([]);
+  });
+
+  test("brings back the pieces getPlainText wrote", () => {
+    const pieces: ReadonlyArray<Segment> = [
+      { type: "text", value: "Make " },
+      { type: "mention", item: hero },
+      { type: "text", value: " match " },
+      { type: "mention", item: table },
+      { type: "text", value: ", not " },
+      { type: "mention", item: pricing },
+      { type: "text", value: "." },
+    ];
+    const text = getPlainText(pieces);
+    expect(segmentsOf(text, findMentions(text, items))).toEqual(pieces);
   });
 });

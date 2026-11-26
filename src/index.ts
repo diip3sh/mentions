@@ -6,6 +6,7 @@ export { EMPTY_MENTIONS, MEMORY_LIMIT, mentionsFor, recall, remember } from "./s
 export type { MentionChange, MentionEdit, MentionQuery, MentionRange, TextEdit } from "./textarea.ts";
 export {
   expandSelection,
+  findMentions,
   followEdit,
   fromSegments,
   insertMention,

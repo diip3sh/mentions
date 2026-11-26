@@ -222,6 +222,46 @@ export const fromSegments = <Data>(segments: ReadonlyArray<Segment<Data>>): Ment
   return { text, mentions, caret: text.length };
 };
 
+const WORD = /[\p{L}\p{N}_]/u;
+
+/** Whether the character at `at` (a whole code point, so an emoji's halves aren't read alone) is part of a word. */
+const wordAt = (text: string, at: number): boolean => {
+  const point = text.codePointAt(at);
+  return point !== undefined && WORD.test(String.fromCodePoint(point));
+};
+
+/**
+ * The mentions of `items` in plain text, to bring them back where only the words were kept (a queued message, a stored
+ * chat, "try again"): each `@label` that starts the text or follows whitespace, as a typed one does, and isn't followed
+ * by more of a word ("@Pricingx" isn't "@Pricing"). Where labels overlap the longest wins ("@Pricing table" over
+ * "@Pricing"), then the item given first. In order, never overlapping. Labels match exactly, case included.
+ */
+export const findMentions = <Data>(
+  text: string,
+  items: ReadonlyArray<MentionItem<Data>>,
+): Array<MentionRange<Data>> => {
+  const longestFirst = items.filter((item) => item.label !== "").toSorted((a, b) => b.label.length - a.label.length);
+  const found: Array<MentionRange<Data>> = [];
+  for (let at = text.indexOf("@"); at !== -1; ) {
+    const before = text[at - 1];
+    const item =
+      before === undefined || /\s/.test(before)
+        ? longestFirst.find((candidate) => {
+            const end = at + 1 + candidate.label.length;
+            return text.startsWith(candidate.label, at + 1) && !wordAt(text, end);
+          })
+        : undefined;
+    if (item === undefined) {
+      at = text.indexOf("@", at + 1);
+      continue;
+    }
+    const end = at + 1 + item.label.length;
+    found.push({ start: at, end, item });
+    at = text.indexOf("@", end);
+  }
+  return found;
+};
+
 /**
  * The text as pieces in order, to draw the chips over the textarea and to send. A mention that no longer reads as its
  * label, or overlaps an earlier one, stays plain text. Empty text pieces are left out, so empty text gives `[]`.

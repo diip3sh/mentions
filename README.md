@@ -54,6 +54,9 @@ Sending and loading:
 - `segmentsOf(text, mentions)`: the text as `Segment[]`, to draw chips and to send.
 - `fromSegments(segments)`: the other way, `{ text, mentions, caret }` from pieces, to load a saved draft or a sent
   message back into the textarea.
+- `findMentions(text, items)`: the mentions of known items in plain text, for when only the words were kept (a queued
+  message, a stored chat, "try again"). Each `@label` at the start or after whitespace, ending where a word ends; the
+  longest label wins where one starts another (`@Pricing table` over `@Pricing`).
 - `getPlainText`, `segmentsEqual` and `mentionedItems` work on pieces.
 
 ## Example
