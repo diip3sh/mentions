@@ -102,13 +102,14 @@ const send = () => post(segmentsOf(text, mentions));
 
 ## Using it
 
-The package exports its TypeScript sources (`"exports": { ".": "./src/index.ts" }`), so the app's bundler compiles
-them; that works as is in a Vite app whose `tsconfig` allows `.ts` imports (`allowImportingTsExtensions`). It isn't
-published yet. From a pnpm workspace next to it, link it:
-
-```json
-{ "dependencies": { "@diip3sh/mentions": "link:../../../mentions" } }
+```sh
+pnpm add @diip3sh/mentions
 ```
+
+The package ships its TypeScript sources (`"exports": { ".": "./src/index.ts" }`), not built JavaScript, so the app's
+bundler compiles them. That works as is in a Vite app whose `tsconfig` allows `.ts` imports
+(`allowImportingTsExtensions`); in Next.js, add it to `transpilePackages`. Plain Node can't import it from
+`node_modules`.
 
 ## Credit
 
