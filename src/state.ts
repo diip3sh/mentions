@@ -23,3 +23,39 @@ export const EMPTY_MENTIONS: MentionState<never> = { text: "", mentions: [] };
  */
 export const mentionsFor = <Data>(state: MentionState<Data>, text: string): ReadonlyArray<MentionRange<Data>> =>
   state.text === text ? state.mentions : followEdit(state.text, text, state.mentions);
+
+/**
+ * The mentions each recent text had, newest last, so undo and redo can bring chips back: the textarea's own undo only
+ * knows the letters. Look it up on an `input` event whose `inputType` starts with `"history"`.
+ */
+export type MentionMemory<Data = unknown> = ReadonlyMap<string, ReadonlyArray<MentionRange<Data>>>;
+
+/** How many texts `remember` keeps by default. */
+export const MEMORY_LIMIT = 100;
+
+/** The memory with `text`'s mentions as its newest entry; past `limit` texts, the oldest go. */
+export const remember = <Data>(
+  memory: MentionMemory<Data>,
+  text: string,
+  mentions: ReadonlyArray<MentionRange<Data>>,
+  limit = MEMORY_LIMIT,
+): MentionMemory<Data> => {
+  const next = new Map(memory);
+  // Deleted first, so a text seen again moves to the newest end.
+  next.delete(text);
+  next.set(text, mentions);
+  for (const oldest of next.keys()) {
+    if (next.size <= limit) break;
+    next.delete(oldest);
+  }
+  return next;
+};
+
+/** The mentions remembered for `text`, only those that still read as their label in it, or undefined. */
+export const recall = <Data>(
+  memory: MentionMemory<Data>,
+  text: string,
+): ReadonlyArray<MentionRange<Data>> | undefined => {
+  const mentions = memory.get(text);
+  return mentions === undefined ? undefined : followEdit(text, text, mentions);
+};

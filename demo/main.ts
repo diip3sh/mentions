@@ -1,16 +1,18 @@
 import {
   expandSelection,
-  followEdit,
   fromSegments,
   fuzzyFilter,
   getPlainText,
   insertMention,
   mentionAt,
   mentionQueryAt,
+  mentionsFor,
+  recall,
+  remember,
   segmentsOf,
   snapCaret,
 } from "../src/index.ts";
-import type { MentionChange, MentionItem, MentionRange } from "../src/index.ts";
+import type { MentionChange, MentionItem, MentionMemory, MentionRange } from "../src/index.ts";
 
 // A plain textarea wired to the package the way an app would: every change goes through the browser's own editing
 // commands (so Cmd+Z works), the mentions follow along in `onInput`, and a mirror behind the textarea draws the chips.
@@ -34,17 +36,11 @@ let mentions: ReadonlyArray<MentionRange> = [];
 // A pick about to be written: when its text arrives in `onInput`, its mentions are taken as they are.
 let expected: MentionChange | undefined;
 // The mentions each recent text had, so undo and redo bring chips back with their text.
-const history = new Map<string, ReadonlyArray<MentionRange>>();
+let memory: MentionMemory = new Map();
 let options: ReadonlyArray<MentionItem> = [];
 let active = 0;
 let lastArrow: "start" | "end" | "nearest" = "nearest";
 let pointerDown = false;
-
-const remember = () => {
-  history.delete(text);
-  history.set(text, mentions);
-  if (history.size > 200) history.delete(history.keys().next().value!);
-};
 
 const render = () => {
   mirror.replaceChildren();
@@ -96,14 +92,13 @@ const write = (start: number, end: number, insert: string) => {
 const onInput = (event?: Event) => {
   const value = input.value;
   const undoing = event instanceof InputEvent && event.inputType.startsWith("history");
-  const remembered = undoing ? history.get(value) : undefined;
   mentions =
-    expected?.text === value ? expected.mentions
-    : remembered !== undefined ? followEdit(value, value, remembered)
-    : followEdit(text, value, mentions);
+    (expected?.text === value ? expected.mentions : undefined) ??
+    (undoing ? recall(memory, value) : undefined) ??
+    mentionsFor({ text, mentions }, value);
   expected = undefined;
   text = value;
-  remember();
+  memory = remember(memory, text, mentions);
   render();
   // While an input method is composing (Japanese, Chinese…), the letters aren't final yet: no menu until it's done.
   if (event instanceof InputEvent && event.isComposing) return;

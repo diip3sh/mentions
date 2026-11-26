@@ -45,6 +45,8 @@ Keeping state:
 - `mentionsFor(state, text)`: the mentions for whatever the text is now. The same array while it's the state's own
   text, else moved onto it with `followEdit`, so a draft set outside the field (a prefill, a queued message brought
   back, clearing after a send) keeps its mentions where they still read.
+- `remember(memory, text, mentions, limit?)` and `recall(memory, text)`: a `MentionMemory` of the mentions each recent
+  text had (the newest `MEMORY_LIMIT`, 100, by default), so undo and redo bring chips back with their text.
 
 Sending and loading:
 
@@ -115,9 +117,14 @@ const send = () => post(segmentsOf(state.text, state.mentions));
   `keydown`: Chrome can deliver `selectionchange` after the next key, so a quick Shift+Arrow then Backspace would
   otherwise still cut a chip. While the pointer is dragging, wait for `pointerup`.
 - **Undo.** `followEdit` brings back text, not chips: Cmd+Z after removing `@Pricing` restores the letters as plain
-  text. To bring the chip back too, remember the mentions each recent text had (a `Map` from text to mentions) and, on
-  an `input` event whose `inputType` starts with `"history"`, take the remembered ones for the new text if there are
-  any (run them through `followEdit(text, text, remembered)` to check them). The demo does this.
+  text. To bring the chip back too, `remember` each text's mentions after every change and, on an `input` event whose
+  `inputType` starts with `"history"`, use `recall(memory, value)` when it finds any:
+
+  ```ts
+  const undoing = event.inputType.startsWith("history");
+  const mentions = (undoing ? recall(memory, value) : undefined) ?? mentionsFor(state, value);
+  memory = remember(memory, value, mentions);
+  ```
 - **Copy and paste.** A copied chip pastes as plain `@Label` text, not a mention.
 - **Input methods.** While an input method is composing (Japanese, Chinese, Korean), the letters typed after an `@`
   aren't final: keep following edits, but don't update the menu until `compositionend`.
