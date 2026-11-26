@@ -14,8 +14,9 @@ of the text laid behind the textarea); this package tells you where they are. Po
 ## API
 
 A mention in the text is `{ start, end, item }`, where `text.slice(start, end) === "@" + item.label`; an item is
-`{ id, label, searchValue, kind?, data }`. `MentionItem<Data>` requires `data` when `Data` can't be undefined, so code
-reading it needs no check; with no type given it's optional.
+`{ id, label, searchValue, kind?, data? }`. The types are generic over the item (`MentionRange<Item>`, `Segment<Item>`,
+`MentionState<Item>`…), so an app's item type comes back out as it went in. For items that always carry their data,
+use `MentionItemWith<Data>`: `data` is required, and code reading `item.data` needs no check.
 
 Typing and picking:
 

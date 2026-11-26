@@ -1,4 +1,4 @@
-export type { MentionItem, MentionSegment, Segment, TextSegment } from "./segments.ts";
+export type { MentionItem, MentionItemWith, MentionSegment, Segment, TextSegment } from "./segments.ts";
 export { getPlainText, mentionedItems, segmentsEqual } from "./segments.ts";
 export { fuzzyFilter } from "./fuzzyFilter.ts";
 export type { MentionMemory, MentionState } from "./state.ts";
