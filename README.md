@@ -38,6 +38,14 @@ Editing:
 - `snapCaret(mentions, caret, "start" | "end" | "nearest")`: where the caret goes when it lands inside a mention
   (ArrowLeft, ArrowRight, a click).
 
+Keeping state:
+
+- `MentionState` is `{ text, mentions }`: mentions kept with the text they were placed in (a `MentionChange` is one).
+  `EMPTY_MENTIONS` is the state for no text.
+- `mentionsFor(state, text)`: the mentions for whatever the text is now. The same array while it's the state's own
+  text, else moved onto it with `followEdit`, so a draft set outside the field (a prefill, a queued message brought
+  back, clearing after a send) keeps its mentions where they still read.
+
 Sending and loading:
 
 - `segmentsOf(text, mentions)`: the text as `Segment[]`, to draw chips and to send.
@@ -51,41 +59,54 @@ The core of `demo/main.ts`; `items`, `write`, `showMenu` and `post` are the app'
 textarea through `document.execCommand`, so the change goes on the browser's undo stack and fires `input`).
 
 ```ts
-import { followEdit, fuzzyFilter, insertMention, mentionAt, mentionQueryAt, segmentsOf } from "@diip3sh/mentions";
-import type { MentionChange, MentionItem, MentionRange } from "@diip3sh/mentions";
+import {
+  EMPTY_MENTIONS,
+  fuzzyFilter,
+  insertMention,
+  mentionAt,
+  mentionQueryAt,
+  mentionsFor,
+  segmentsOf,
+} from "@diip3sh/mentions";
+import type { MentionChange, MentionItem, MentionState } from "@diip3sh/mentions";
 
-let text = "";
-let mentions: ReadonlyArray<MentionRange> = [];
+let state: MentionState = EMPTY_MENTIONS;
 let expected: MentionChange | undefined;
 
 // Every change to the textarea: keep the mentions in step, then see whether a query is open.
 textarea.addEventListener("input", () => {
   const value = textarea.value;
-  mentions = expected?.text === value ? expected.mentions : followEdit(text, value, mentions);
+  state = expected?.text === value ? expected : { text: value, mentions: mentionsFor(state, value) };
   expected = undefined;
-  text = value;
-  const query = mentionQueryAt(text, textarea.selectionStart, mentions);
+  const query = mentionQueryAt(state.text, textarea.selectionStart, state.mentions);
   showMenu(query && fuzzyFilter(query.query, items));
 });
 
 // An item picked from the menu: write it, and tell the input handler which mentions the new text has.
 const pick = (item: MentionItem) => {
-  const query = mentionQueryAt(text, textarea.selectionStart, mentions);
+  const query = mentionQueryAt(state.text, textarea.selectionStart, state.mentions);
   if (query === undefined) return;
-  expected = insertMention(text, mentions, query, item);
+  const { text } = state;
+  expected = insertMention(text, state.mentions, query, item);
   write(query.start, query.end, expected.text.slice(query.start, expected.text.length - (text.length - query.end)));
   textarea.setSelectionRange(expected.caret, expected.caret);
 };
 
 // Backspace right after a mention deletes all of it; the input handler then drops it.
 textarea.addEventListener("keydown", (event) => {
-  const mention = event.key === "Backspace" ? mentionAt(mentions, textarea.selectionStart, "before") : undefined;
+  const mention = event.key === "Backspace" ? mentionAt(state.mentions, textarea.selectionStart, "before") : undefined;
   if (mention === undefined || textarea.selectionStart !== textarea.selectionEnd) return;
   event.preventDefault();
   write(mention.start, mention.end, "");
 });
 
-const send = () => post(segmentsOf(text, mentions));
+// The draft set from outside the field (a template button): its mentions follow it the next time they're read.
+const prefill = (words: string) => {
+  textarea.value = `${words} ${textarea.value}`;
+  state = { text: textarea.value, mentions: mentionsFor(state, textarea.value) };
+};
+
+const send = () => post(segmentsOf(state.text, state.mentions));
 ```
 
 ## Things the app decides
