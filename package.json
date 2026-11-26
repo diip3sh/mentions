@@ -1,0 +1,20 @@
+{
+  "name": "@diip3sh/mentions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "@ mentions for a plain textarea: the value model, the menu's filter, and keeping mentions whole as the text is edited. No React, no DOM.",
+  "author": "Diip3sh",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

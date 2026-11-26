@@ -1,0 +1,174 @@
+import type { MentionItem, Segment } from "./segments.ts";
+
+// Mentions in a plain <textarea> (new here; fude edits a contentEditable instead). The textarea holds only text, so the
+// app keeps the mentions beside it as ranges and runs every change through these functions. Positions are UTF-16
+// indexes, the same as `selectionStart`, so an emoji counts as two.
+
+/** A mention placed in the text: `text.slice(start, end)` reads `"@" + item.label`. */
+export type MentionRange<Data = unknown> = {
+  readonly start: number;
+  readonly end: number;
+  readonly item: MentionItem<Data>;
+};
+
+/** The `@query` being typed: `start` is the `@`, `end` the caret, `query` what's between. */
+export type MentionQuery = { readonly start: number; readonly end: number; readonly query: string };
+
+/** The text and its mentions after a change, and where the caret goes. */
+export type MentionChange<Data = unknown> = {
+  readonly text: string;
+  readonly mentions: ReadonlyArray<MentionRange<Data>>;
+  readonly caret: number;
+};
+
+/** How long the query after an `@` may get before the menu stops following it (long enough for "Pricing table"). */
+export const MAX_QUERY_LENGTH = 40;
+
+const reads = (text: string, mention: MentionRange<unknown>): boolean =>
+  text.slice(mention.start, mention.end) === `@${mention.item.label}`;
+
+const byStart = <Data>(mentions: ReadonlyArray<MentionRange<Data>>): ReadonlyArray<MentionRange<Data>> =>
+  mentions.toSorted((a, b) => a.start - b.start);
+
+const shifted = <Data>(mention: MentionRange<Data>, by: number): MentionRange<Data> =>
+  by === 0 ? mention : { ...mention, start: mention.start + by, end: mention.end + by };
+
+/**
+ * The `@query` being typed at the caret, or undefined. The `@` starts the text or follows whitespace (so an email
+ * address doesn't open the menu), isn't part of a mention, and the query after it is on one line, doesn't start with
+ * a space and is at most `MAX_QUERY_LENGTH` long. Pass the caret only when nothing is selected.
+ */
+export const mentionQueryAt = (
+  text: string,
+  caret: number,
+  mentions: ReadonlyArray<MentionRange<unknown>>,
+): MentionQuery | undefined => {
+  const inMention = (at: number): boolean => mentions.some((mention) => mention.start <= at && at < mention.end);
+  for (let at = caret - 1; at >= 0 && caret - at - 1 <= MAX_QUERY_LENGTH; at--) {
+    const char = text[at];
+    // Walking back into a mention or onto another line means the caret isn't in a query.
+    if (char === "\n" || inMention(at)) return undefined;
+    if (char !== "@") continue;
+    const before = text[at - 1];
+    if (before !== undefined && !/\s/.test(before)) return undefined;
+    const query = text.slice(at + 1, caret);
+    if (/^\s/.test(query)) return undefined;
+    return { start: at, end: caret, query };
+  }
+  return undefined;
+};
+
+/**
+ * Picks `item` for the query: `@query` becomes `@Label` and a space (unless one already follows), the mentions after
+ * it move along, and the caret lands after the space.
+ */
+export const insertMention = <Data>(
+  text: string,
+  mentions: ReadonlyArray<MentionRange<Data>>,
+  query: MentionQuery,
+  item: MentionItem<Data>,
+): MentionChange<Data> => {
+  const written = `@${item.label}`;
+  const space = text[query.end] === " " ? "" : " ";
+  const by = written.length + space.length - (query.end - query.start);
+  const next: Array<MentionRange<Data>> = [];
+  for (const mention of mentions) {
+    if (mention.end <= query.start) next.push(mention);
+    else if (mention.start >= query.end) next.push(shifted(mention, by));
+  }
+  next.push({ start: query.start, end: query.start + written.length, item });
+  return {
+    text: text.slice(0, query.start) + written + space + text.slice(query.end),
+    mentions: byStart(next),
+    caret: query.start + written.length + 1,
+  };
+};
+
+/**
+ * The mentions after any edit to the text (typing, paste, cut, undo, autocorrect): the ones the edit didn't touch,
+ * moved by its length; one it changed or cut into is dropped, and its text stays as plain text.
+ *
+ * The edit is found as what's left between the common start and the common end of the two texts. When that's ambiguous
+ * (typing `@` right before "@Pricing" could be the first or the second `@`), the reading that keeps the most mentions
+ * whole wins, then the later one.
+ */
+export const followEdit = <Data>(
+  before: string,
+  after: string,
+  mentions: ReadonlyArray<MentionRange<Data>>,
+): ReadonlyArray<MentionRange<Data>> => {
+  if (before === after) return byStart(mentions.filter((mention) => reads(after, mention)));
+  const shorter = Math.min(before.length, after.length);
+  let prefix = 0;
+  while (prefix < shorter && before[prefix] === after[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < shorter && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++;
+
+  // Each split keeps `before[0, at)` and the last `min(suffix, shorter - at)` characters; between them is the edit.
+  const split = (at: number) => ({ at, end: before.length - Math.min(suffix, shorter - at) });
+  const untouched = (mention: MentionRange<Data>, edit: { at: number; end: number }) =>
+    mention.end <= edit.at || mention.start >= edit.end;
+  let best = split(prefix);
+  let bestKept = mentions.filter((mention) => untouched(mention, best)).length;
+  for (let at = prefix - 1; at >= Math.min(prefix, shorter - suffix) && bestKept < mentions.length; at--) {
+    const candidate = split(at);
+    const kept = mentions.filter((mention) => untouched(mention, candidate)).length;
+    if (kept > bestKept) [best, bestKept] = [candidate, kept];
+  }
+
+  const by = after.length - before.length;
+  const next: Array<MentionRange<Data>> = [];
+  for (const mention of mentions) {
+    const moved = mention.end <= best.at ? mention : mention.start >= best.end ? shifted(mention, by) : undefined;
+    if (moved !== undefined && reads(after, moved)) next.push(moved);
+  }
+  return byStart(next);
+};
+
+/**
+ * The mention at the caret: `"before"` ends right at it (what Backspace removes), `"after"` starts right at it (what
+ * Delete removes), `"inside"` has the caret strictly within it (move the caret to an edge).
+ */
+export const mentionAt = <Data>(
+  mentions: ReadonlyArray<MentionRange<Data>>,
+  caret: number,
+  direction: "before" | "after" | "inside",
+): MentionRange<Data> | undefined =>
+  mentions.find((mention) =>
+    direction === "before" ? mention.end === caret
+    : direction === "after" ? mention.start === caret
+    : mention.start < caret && caret < mention.end,
+  );
+
+/** Removes a mention as one piece: its text goes, the mentions after it move back, the caret lands where it was. */
+export const removeMention = <Data>(
+  text: string,
+  mentions: ReadonlyArray<MentionRange<Data>>,
+  mention: MentionRange<Data>,
+): MentionChange<Data> => {
+  const by = mention.start - mention.end;
+  const next: Array<MentionRange<Data>> = [];
+  for (const other of mentions) {
+    if (other.end <= mention.start) next.push(other);
+    else if (other.start >= mention.end) next.push(shifted(other, by));
+  }
+  const rest = text.slice(0, mention.start) + text.slice(mention.end);
+  return { text: rest, mentions: byStart(next), caret: mention.start };
+};
+
+/**
+ * The text as pieces in order, to draw the chips over the textarea and to send. A mention that no longer reads as its
+ * label, or overlaps an earlier one, stays plain text. Empty text pieces are left out, so empty text gives `[]`.
+ */
+export const segmentsOf = <Data>(text: string, mentions: ReadonlyArray<MentionRange<Data>>): Array<Segment<Data>> => {
+  const segments: Array<Segment<Data>> = [];
+  let cursor = 0;
+  for (const mention of byStart(mentions)) {
+    if (mention.start < cursor || !reads(text, mention)) continue;
+    if (mention.start > cursor) segments.push({ type: "text", value: text.slice(cursor, mention.start) });
+    segments.push({ type: "mention", item: mention.item });
+    cursor = mention.end;
+  }
+  if (cursor < text.length) segments.push({ type: "text", value: text.slice(cursor) });
+  return segments;
+};
