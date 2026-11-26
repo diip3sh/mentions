@@ -24,7 +24,7 @@ export type MentionChange<Data = unknown> = {
 /** How long the query after an `@` may get before the menu stops following it (long enough for "Pricing table"). */
 export const MAX_QUERY_LENGTH = 40;
 
-const reads = (text: string, mention: MentionRange<unknown>): boolean =>
+const reads = <Data>(text: string, mention: MentionRange<Data>): boolean =>
   text.slice(mention.start, mention.end) === `@${mention.item.label}`;
 
 const byStart = <Data>(mentions: ReadonlyArray<MentionRange<Data>>): ReadonlyArray<MentionRange<Data>> =>
@@ -38,10 +38,10 @@ const shifted = <Data>(mention: MentionRange<Data>, by: number): MentionRange<Da
  * address doesn't open the menu), isn't part of a mention, and the query after it is on one line, doesn't start with
  * a space and is at most `MAX_QUERY_LENGTH` long. Pass the caret only when nothing is selected.
  */
-export const mentionQueryAt = (
+export const mentionQueryAt = <Data>(
   text: string,
   caret: number,
-  mentions: ReadonlyArray<MentionRange<unknown>>,
+  mentions: ReadonlyArray<MentionRange<Data>>,
 ): MentionQuery | undefined => {
   const inMention = (at: number): boolean => mentions.some((mention) => mention.start <= at && at < mention.end);
   for (let at = caret - 1; at >= 0 && caret - at - 1 <= MAX_QUERY_LENGTH; at--) {
@@ -160,8 +160,8 @@ export const removeMention = <Data>(
  * A selection widened so it doesn't cut a mention: an edge inside one moves out to that mention's edge, so deleting,
  * cutting or typing over it takes whole mentions. A collapsed selection (a caret) is left as it is; see `snapCaret`.
  */
-export const expandSelection = (
-  mentions: ReadonlyArray<MentionRange<unknown>>,
+export const expandSelection = <Data>(
+  mentions: ReadonlyArray<MentionRange<Data>>,
   start: number,
   end: number,
 ): { readonly start: number; readonly end: number } => {
@@ -179,8 +179,8 @@ export const expandSelection = (
  * Where the caret goes when it lands inside a mention (an arrow key, a click): to its `"start"`, its `"end"`, or the
  * `"nearest"` edge (the end on a tie). A caret outside every mention stays where it is.
  */
-export const snapCaret = (
-  mentions: ReadonlyArray<MentionRange<unknown>>,
+export const snapCaret = <Data>(
+  mentions: ReadonlyArray<MentionRange<Data>>,
   caret: number,
   toward: "start" | "end" | "nearest",
 ): number => {

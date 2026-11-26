@@ -1,8 +1,7 @@
 // The value model (adapted from fude's types.ts, get-plain-text.ts and segments-equal.ts; see NOTICE): a message as
 // pieces, plain text or a mention. Data only, no React: how a mention is drawn (its chip, its glyph) is the app's.
 
-/** Something a message can mention: a page, a section, a canvas design, a catalog entry… */
-export type MentionItem<Data = unknown> = {
+type MentionItemFields = {
   /** Unique among the items offered: a second mention of the same thing has the same id. */
   readonly id: string;
   /** What the message says for it, after the @ ("Pricing", "Hero 05"). */
@@ -11,9 +10,15 @@ export type MentionItem<Data = unknown> = {
   readonly searchValue: string;
   /** What kind of thing it is ("page", "section", "design"…), for the app to group and draw it. */
   readonly kind?: string;
-  /** Whatever the app needs to act on it when the message is sent (an id, a slug, a frame). */
-  readonly data?: Data;
 };
+
+/**
+ * Something a message can mention: a page, a section, a canvas design, a catalog entry… `data` is whatever the app
+ * needs to act on it when the message is sent (an id, a slug, a frame). It's required when `Data` can't be undefined
+ * (`MentionItem<Reference>`), so code reading it needs no check, and optional otherwise (the default, `unknown`).
+ */
+export type MentionItem<Data = unknown> = MentionItemFields &
+  (undefined extends Data ? { readonly data?: Data } : { readonly data: Data });
 
 export type TextSegment = { readonly type: "text"; readonly value: string };
 export type MentionSegment<Data = unknown> = { readonly type: "mention"; readonly item: MentionItem<Data> };
