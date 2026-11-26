@@ -5,10 +5,18 @@ into the text; that mention stays whole while the text around it is edited, Back
 send you get the message as pieces (text and mentions).
 
 Logic only: pure functions, no React, no DOM, no dependencies. You draw the menu and the chips (for example in a copy
-of the text laid over the textarea); this package tells you where they are. Positions are UTF-16 indexes, the same as
+of the text laid behind the textarea); this package tells you where they are. Positions are UTF-16 indexes, the same as
 `selectionStart`.
 
+`pnpm demo` opens a working page (`demo/`): a textarea, its chips and a menu wired up the way an app would. Its
+`main.ts` is the full example, type-checked with the package.
+
 ## API
+
+A mention in the text is `{ start, end, item }`, where `text.slice(start, end) === "@" + item.label`; an item is
+`{ id, label, searchValue, kind?, data? }`.
+
+Typing and picking:
 
 - `mentionQueryAt(text, caret, mentions)`: the `@query` being typed at the caret (`{ start, end, query }`), or
   `undefined`. The `@` must start the text or follow whitespace (so `me@example.com` isn't one), the query stays on one
@@ -16,69 +24,94 @@ of the text laid over the textarea); this package tells you where they are. Posi
 - `fuzzyFilter(query, items)`: the menu's items, best match first.
 - `insertMention(text, mentions, query, item)`: replaces `@query` with `@Label ` and returns
   `{ text, mentions, caret }`.
+
+Editing:
+
 - `followEdit(before, after, mentions)`: after any other change to the text (typing, paste, cut, undo), the mentions
   that survived it, moved along. A mention the edit touched is dropped and its text stays as plain text.
 - `mentionAt(mentions, caret, "before" | "after" | "inside")`: the mention Backspace or Delete should remove, or the
-  one the caret is inside (to move the caret out).
+  one the caret is inside.
 - `removeMention(text, mentions, mention)`: removes it as one piece and returns `{ text, mentions, caret }`.
-- `segmentsOf(text, mentions)`: the text as `Segment[]`, to draw chips and to send. `getPlainText`, `segmentsEqual`
-  and `mentionedItems` work on those pieces.
+- `expandSelection(mentions, start, end)`: the selection widened so it doesn't cut a mention, so deleting, cutting or
+  typing over it never leaves half a mention (`@Pri`) behind.
+- `snapCaret(mentions, caret, "start" | "end" | "nearest")`: where the caret goes when it lands inside a mention
+  (ArrowLeft, ArrowRight, a click).
 
-A mention in the text is `{ start, end, item }`, where `text.slice(start, end) === "@" + item.label`; an item is
-`{ id, label, searchValue, kind?, data? }`.
+Sending and loading:
+
+- `segmentsOf(text, mentions)`: the text as `Segment[]`, to draw chips and to send.
+- `fromSegments(segments)`: the other way, `{ text, mentions, caret }` from pieces, to load a saved draft or a sent
+  message back into the textarea.
+- `getPlainText`, `segmentsEqual` and `mentionedItems` work on pieces.
 
 ## Example
 
+The core of `demo/main.ts`; `items`, `write`, `showMenu` and `post` are the app's (`write` replaces a range of the
+textarea through `document.execCommand`, so the change goes on the browser's undo stack and fires `input`).
+
 ```ts
-import { followEdit, fuzzyFilter, insertMention, mentionAt, mentionQueryAt, removeMention, segmentsOf }
-  from "@diip3sh/mentions";
+import { followEdit, fuzzyFilter, insertMention, mentionAt, mentionQueryAt, segmentsOf } from "@diip3sh/mentions";
 import type { MentionChange, MentionItem, MentionRange } from "@diip3sh/mentions";
 
-// `items`, `showMenu` and `post` are the app's.
 let text = "";
 let mentions: ReadonlyArray<MentionRange> = [];
+let expected: MentionChange | undefined;
 
-// On every input event: keep the mentions in step, then see whether a query is open.
-const onInput = (textarea: HTMLTextAreaElement) => {
-  mentions = followEdit(text, textarea.value, mentions);
-  text = textarea.value;
+// Every change to the textarea: keep the mentions in step, then see whether a query is open.
+textarea.addEventListener("input", () => {
+  const value = textarea.value;
+  mentions = expected?.text === value ? expected.mentions : followEdit(text, value, mentions);
+  expected = undefined;
+  text = value;
   const query = mentionQueryAt(text, textarea.selectionStart, mentions);
   showMenu(query && fuzzyFilter(query.query, items));
-};
+});
 
-// Writes a change into the textarea. (Writing it this way skips the browser's undo history; an app that wants
-// Cmd+Z to step over picks and removals can write the changed range with `document.execCommand("insertText")`.)
-const apply = (textarea: HTMLTextAreaElement, change: MentionChange) => {
-  textarea.setRangeText(change.text, 0, textarea.value.length);
-  textarea.setSelectionRange(change.caret, change.caret);
-  return change;
-};
-
-// When an item is picked from the menu.
-const pick = (textarea: HTMLTextAreaElement, item: MentionItem) => {
+// An item picked from the menu: write it, and tell the input handler which mentions the new text has.
+const pick = (item: MentionItem) => {
   const query = mentionQueryAt(text, textarea.selectionStart, mentions);
   if (query === undefined) return;
-  ({ text, mentions } = apply(textarea, insertMention(text, mentions, query, item)));
+  expected = insertMention(text, mentions, query, item);
+  write(query.start, query.end, expected.text.slice(query.start, expected.text.length - (text.length - query.end)));
+  textarea.setSelectionRange(expected.caret, expected.caret);
 };
 
-// Backspace with nothing selected, right after a mention.
-const onBackspace = (textarea: HTMLTextAreaElement, event: KeyboardEvent) => {
-  const mention = mentionAt(mentions, textarea.selectionStart, "before");
+// Backspace right after a mention deletes all of it; the input handler then drops it.
+textarea.addEventListener("keydown", (event) => {
+  const mention = event.key === "Backspace" ? mentionAt(mentions, textarea.selectionStart, "before") : undefined;
   if (mention === undefined || textarea.selectionStart !== textarea.selectionEnd) return;
   event.preventDefault();
-  ({ text, mentions } = apply(textarea, removeMention(text, mentions, mention)));
-};
+  write(mention.start, mention.end, "");
+});
 
-// On send: the message as pieces.
 const send = () => post(segmentsOf(text, mentions));
 ```
 
-Undo brings back text, not mentions: if Backspace removed `@Pricing`, Cmd+Z restores the letters `@Pricing` as plain
-text (and `followEdit` keeps the other mentions in place). An app that wants chips back on undo can keep its own
-snapshots of `{ text, mentions }` keyed by text.
+## Things the app decides
+
+- **Selection and caret.** Run `expandSelection` and `snapCaret` on `selectionchange`, and once more at the start of
+  `keydown`: Chrome can deliver `selectionchange` after the next key, so a quick Shift+Arrow then Backspace would
+  otherwise still cut a chip. While the pointer is dragging, wait for `pointerup`.
+- **Undo.** `followEdit` brings back text, not chips: Cmd+Z after removing `@Pricing` restores the letters as plain
+  text. To bring the chip back too, remember the mentions each recent text had (a `Map` from text to mentions) and, on
+  an `input` event whose `inputType` starts with `"history"`, take the remembered ones for the new text if there are
+  any (run them through `followEdit(text, text, remembered)` to check them). The demo does this.
+- **Copy and paste.** A copied chip pastes as plain `@Label` text, not a mention.
+- **Input methods.** While an input method is composing (Japanese, Chinese, Korean), the letters typed after an `@`
+  aren't final: keep following edits, but don't update the menu until `compositionend`.
+
+## Using it
+
+The package exports its TypeScript sources (`"exports": { ".": "./src/index.ts" }`), so the app's bundler compiles
+them; that works as is in a Vite app whose `tsconfig` allows `.ts` imports (`allowImportingTsExtensions`). It isn't
+published yet. From a pnpm workspace next to it, link it:
+
+```json
+{ "dependencies": { "@diip3sh/mentions": "link:../../../mentions" } }
+```
 
 ## Credit
 
 The segment model (`MentionItem`, `Segment`, `getPlainText`, `segmentsEqual`, `mentionedItems`) and `fuzzyFilter` are
 adapted from [fude](https://github.com/tigerabrodi/fude) by Tiger Abrodi, under the MIT License; see `NOTICE`. The
-textarea functions are new here, since fude edits a `contentEditable` instead.
+textarea functions are new here, since fude edits a `contentEditable` instead. This package is MIT too; see `LICENSE`.

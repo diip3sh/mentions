@@ -157,6 +157,59 @@ export const removeMention = <Data>(
 };
 
 /**
+ * A selection widened so it doesn't cut a mention: an edge inside one moves out to that mention's edge, so deleting,
+ * cutting or typing over it takes whole mentions. A collapsed selection (a caret) is left as it is; see `snapCaret`.
+ */
+export const expandSelection = (
+  mentions: ReadonlyArray<MentionRange<unknown>>,
+  start: number,
+  end: number,
+): { readonly start: number; readonly end: number } => {
+  if (start === end) return { start, end };
+  let from = start;
+  let to = end;
+  for (const mention of mentions) {
+    if (mention.start < start && start < mention.end) from = mention.start;
+    if (mention.start < end && end < mention.end) to = mention.end;
+  }
+  return { start: from, end: to };
+};
+
+/**
+ * Where the caret goes when it lands inside a mention (an arrow key, a click): to its `"start"`, its `"end"`, or the
+ * `"nearest"` edge (the end on a tie). A caret outside every mention stays where it is.
+ */
+export const snapCaret = (
+  mentions: ReadonlyArray<MentionRange<unknown>>,
+  caret: number,
+  toward: "start" | "end" | "nearest",
+): number => {
+  const mention = mentionAt(mentions, caret, "inside");
+  if (mention === undefined) return caret;
+  if (toward === "nearest") return caret - mention.start < mention.end - caret ? mention.start : mention.end;
+  return toward === "start" ? mention.start : mention.end;
+};
+
+/**
+ * The text and its mentions back from pieces, to load a saved draft or a sent message into the textarea: each mention
+ * is written as `@label`, and the caret goes at the end. `segmentsOf` of the result gives the same pieces back.
+ */
+export const fromSegments = <Data>(segments: ReadonlyArray<Segment<Data>>): MentionChange<Data> => {
+  let text = "";
+  const mentions: Array<MentionRange<Data>> = [];
+  for (const segment of segments) {
+    if (segment.type === "text") {
+      text += segment.value;
+      continue;
+    }
+    const written = `@${segment.item.label}`;
+    mentions.push({ start: text.length, end: text.length + written.length, item: segment.item });
+    text += written;
+  }
+  return { text, mentions, caret: text.length };
+};
+
+/**
  * The text as pieces in order, to draw the chips over the textarea and to send. A mention that no longer reads as its
  * label, or overlaps an earlier one, stays plain text. Empty text pieces are left out, so empty text gives `[]`.
  */

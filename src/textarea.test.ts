@@ -2,13 +2,16 @@ import { describe, expect, test } from "vitest";
 import type { MentionItem } from "./segments.ts";
 import type { MentionRange } from "./textarea.ts";
 import {
+  expandSelection,
   followEdit,
+  fromSegments,
   insertMention,
   MAX_QUERY_LENGTH,
   mentionAt,
   mentionQueryAt,
   removeMention,
   segmentsOf,
+  snapCaret,
 } from "./textarea.ts";
 
 const pricing: MentionItem = { id: "page:pricing", label: "Pricing", searchValue: "Pricing page" };
@@ -404,5 +407,104 @@ describe("segmentsOf", () => {
       { type: "mention", item: pricing },
       { type: "text", value: "\n🎉" },
     ]);
+  });
+});
+
+describe("expandSelection", () => {
+  const text = "fix @Pricing and @Hero 05 now";
+  const mentions = [at(text, pricing), at(text, hero)];
+
+  test("an edge inside a mention moves out to that mention's edge", () => {
+    expect(expandSelection(mentions, 8, 14)).toEqual({ start: 4, end: 14 });
+    expect(expandSelection(mentions, 0, 8)).toEqual({ start: 0, end: 12 });
+    expect(expandSelection(mentions, 8, 20)).toEqual({ start: 4, end: 25 });
+  });
+
+  test("a selection inside one mention takes the whole mention", () => {
+    expect(expandSelection(mentions, 6, 9)).toEqual({ start: 4, end: 12 });
+  });
+
+  test("a selection already at mentions' edges, or clear of them, stays as it is", () => {
+    expect(expandSelection(mentions, 4, 12)).toEqual({ start: 4, end: 12 });
+    expect(expandSelection(mentions, 12, 17)).toEqual({ start: 12, end: 17 });
+    expect(expandSelection(mentions, 0, 3)).toEqual({ start: 0, end: 3 });
+  });
+
+  test("a caret isn't widened, even inside a mention", () => {
+    expect(expandSelection(mentions, 8, 8)).toEqual({ start: 8, end: 8 });
+  });
+
+  test("deleting a widened selection leaves no half mention behind", () => {
+    const { start, end } = expandSelection(mentions, 8, 14);
+    const after = splice(text, start, end, "");
+    expect(after).toBe("fix nd @Hero 05 now");
+    expect(followEdit(text, after, mentions)).toEqual([{ start: 7, end: 15, item: hero }]);
+    expect(mentionQueryAt(after, start, followEdit(text, after, mentions))).toBeUndefined();
+  });
+});
+
+describe("snapCaret", () => {
+  const text = "a @Pricing b";
+  const mentions = [at(text, pricing)];
+
+  test("a caret inside a mention moves to the edge asked for", () => {
+    expect(snapCaret(mentions, 5, "start")).toBe(2);
+    expect(snapCaret(mentions, 5, "end")).toBe(10);
+  });
+
+  test("nearest picks the closer edge, the end on a tie", () => {
+    expect(snapCaret(mentions, 3, "nearest")).toBe(2);
+    expect(snapCaret(mentions, 9, "nearest")).toBe(10);
+    expect(snapCaret(mentions, 6, "nearest")).toBe(10);
+  });
+
+  test("a caret at an edge or outside every mention stays", () => {
+    for (const caret of [0, 2, 10, 12]) expect(snapCaret(mentions, caret, "nearest")).toBe(caret);
+    expect(snapCaret([], 5, "start")).toBe(5);
+  });
+});
+
+describe("fromSegments", () => {
+  test("writes each mention as @label and places it, caret at the end", () => {
+    expect(
+      fromSegments([
+        { type: "text", value: "fix " },
+        { type: "mention", item: pricing },
+        { type: "text", value: " and " },
+        { type: "mention", item: hero },
+      ]),
+    ).toEqual({
+      text: "fix @Pricing and @Hero 05",
+      mentions: [
+        { start: 4, end: 12, item: pricing },
+        { start: 17, end: 25, item: hero },
+      ],
+      caret: 25,
+    });
+  });
+
+  test("no pieces is empty text", () => {
+    expect(fromSegments([])).toEqual({ text: "", mentions: [], caret: 0 });
+  });
+
+  test("glued mentions of the same item, and emoji, round-trip through segmentsOf", () => {
+    const pieces = [
+      { type: "text", value: "🎉" },
+      { type: "mention", item: pricing },
+      { type: "mention", item: pricing },
+      { type: "text", value: "\nok" },
+    ] as const;
+    const loaded = fromSegments(pieces);
+    expect(loaded.text).toBe("🎉@Pricing@Pricing\nok");
+    expect(segmentsOf(loaded.text, loaded.mentions)).toEqual(pieces);
+  });
+
+  test("a loaded message keeps working: typing moves its mentions, Backspace removes one whole", () => {
+    const loaded = fromSegments([{ type: "text", value: "see " }, { type: "mention", item: pricing }]);
+    const typed = `please ${loaded.text}`;
+    const moved = followEdit(loaded.text, typed, loaded.mentions);
+    const target = mentionAt(moved, typed.length, "before");
+    expect(target).toBeDefined();
+    expect(removeMention(typed, moved, target!).text).toBe("please see ");
   });
 });

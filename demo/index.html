@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mentions demo</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #fafafa;
+        --ink: #1a1a1a;
+        --muted: #6b6b6b;
+        --line: #d4d4d4;
+        --chip: #dbe7ff;
+        --active: #eef3ff;
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #161616;
+          --ink: #ececec;
+          --muted: #9a9a9a;
+          --line: #3a3a3a;
+          --chip: #263c66;
+          --active: #22304a;
+        }
+      }
+      body { margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink); }
+      main { max-width: 640px; margin: 0 auto; }
+      p { color: var(--muted); }
+      /* The textarea and its mirror share every metric, so a chip drawn in the mirror sits exactly behind its text. */
+      .box { position: relative; }
+      .box textarea, .mirror {
+        box-sizing: border-box; width: 100%; margin: 0; padding: 10px 12px; border: 1px solid var(--line);
+        border-radius: 8px; font: inherit; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: break-word;
+      }
+      .mirror { position: absolute; inset: 0; color: transparent; overflow: hidden; pointer-events: none; }
+      .mirror mark { background: var(--chip); color: transparent; border-radius: 4px; }
+      .box textarea {
+        position: relative; display: block; min-height: 96px; resize: vertical;
+        background: transparent; color: var(--ink);
+      }
+      .menu { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
+      .menu[hidden] { display: none; }
+      .menu li { padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+      .menu li[aria-selected="true"] { background: var(--active); }
+      .menu small { color: var(--muted); margin-left: 8px; }
+      .actions { display: flex; gap: 8px; margin: 12px 0; }
+      button { font: inherit; padding: 4px 12px; }
+      pre:empty { display: none; }
+      pre { overflow-x: auto; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Mentions demo</h1>
+      <p>Type @ to mention a page or section. Backspace removes a mention whole; undo brings it back.</p>
+      <div class="box">
+        <div class="mirror" id="mirror" aria-hidden="true"></div>
+        <textarea id="input" aria-label="Message" spellcheck="false"></textarea>
+      </div>
+      <ul class="menu" id="menu" role="listbox" hidden></ul>
+      <div class="actions">
+        <button id="send" type="button">Send</button>
+        <button id="load" type="button">Load a saved draft</button>
+      </div>
+      <pre id="output"></pre>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
